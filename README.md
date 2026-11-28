@@ -34,7 +34,7 @@ Python 3.9+，零第三方依赖，不需要 pip install 任何东西。想看�
 | 来源透明（回答携带真实调用链） | ✅ 已实现 |
 | 过去/现在/未来 时间骨架 UI | ✅ 已接入真实接口（A3） |
 | **未来区（Task）** | ✅ 已完成（A4）：任务落库、推进状态、删除，三段全部由真实数据驱动 |
-| 自动化测试 | ✅ 21/21 通过（`scripts/smoke_test.py`） |
+| 自动化测试 | ✅ 冒烟 32/32 通过（`scripts/smoke_test.py`）+ 单元测试全绿（项数以实际 `Ran N` 为准） |
 | **真实模型调用** | ✅ **已验证 2026-10-06** —— 经本机 AI 网关 → SiliconFlow → `deepseek-ai/DeepSeek-V3.2`，实测见下方「可核验的证据」 |
 | **流式输出（SSE，让回答像 ChatGPT 一样边生成边显示）** | ✅ 已完成（A5）：真实模型实测 16～33 个增量块，首块 1.6s（热） |
 | **记忆层（长期记忆，施工单 29）** | ✅ 第一版已实现：六命令 + FTS5 中文检索 + 回答前自动注入；离线评测三分数满格（**真实模型分数未测**，等网关） |
@@ -69,7 +69,7 @@ python scripts/smoke_test.py                   # 冒烟测试（32 项，自动�
 
 ```bash
 git clone https://github.com/gangrenboqe/personal-ai.git && cd personal-ai
-python -m unittest discover -s tests    # 151 项单元测试全绿（约 6 秒）
+python -m unittest discover -s tests    # 单元测试全绿，项数以命令输出的 Ran N 为准（约 6~16 秒）
 python demo.py                          # mock 三步演示：问答 → 写记忆 → 检索注入（无需 API key）
 python scripts/smoke_test.py            # 自动拉起服务跑 32 项冒烟，结束自动退出
 ```
@@ -307,7 +307,7 @@ v1 是"程序写、模型读"；v2 把 `memory_create / memory_view / memory_sea
 - **已知弱点**：① kind 粒度会判错（fact → preference）；② 短期提醒会被当长期记忆写入——两者都需要 v3 加约束，本单不修。
 - **流式路径（/api/chat/stream）没有工具**：v2 只在 `send()`（非流式）生效。
 - **view/search 的自主使用未观察**：实验库是空的，模型无从检索；"读了记忆再回答"的闭环要 v3 验证。
-- 测试：`python -m unittest discover -s tests` → 151 项全绿（含 agent loop 回填/错误回填/2 轮上限 3 项专测）。
+- 测试：`python -m unittest discover -s tests` → 全绿，项数以实际输出的 `Ran N` 为准（不写死，避免每次加测试就过期；含 agent loop 回填/错误回填/2 轮上限 3 项专测）。
 
 ---
 

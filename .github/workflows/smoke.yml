@@ -1,7 +1,8 @@
 name: smoke
 
-# 每次 push / PR 自动跑一遍全部单元测试（106 项）+ 冒烟测试。
+# 每次 push / PR 自动跑一遍全部单元测试 + 冒烟测试。
 # 目的：README 上写的「全部通过」不再是一句需要相信作者的话，而是每次都由机器重跑。
+# 测试数随提交演进（CI 实跑 discover 自动计数），此处不写死数字。
 
 # 踩过的坑（Windows 分支）：
 # 1) Windows runner 默认用 PowerShell 执行命令。带中文+引号的命令会被解析坏，
@@ -34,7 +35,7 @@ jobs:
       - name: Dependencies
         run: python --version
 
-      - name: Unit tests (106)
+      - name: Unit tests
         run: python -m unittest discover -s tests
 
       - name: Smoke tests

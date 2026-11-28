@@ -8,9 +8,9 @@ JSON-RPC 2.0 over stdio，零第三方依赖（标准库手写，不用官方 SD
 - 每条响应写完必须 flush，否则客户端收不到。
 
 能力：
-- tools：18 个 = 记忆库 14 个（memory_create/search/list/view/update/delete/rename/insert/stats/
-  export/import + history_search + memory_verify/memory_conflicts，后两个为 43 号：确认入口与
-  疑似冲突清单——只列不裁）
+- tools：19 个 = 记忆库 15 个（memory_create/search/list/view/update/str_replace/delete/rename/
+  insert/stats/export/import + history_search + memory_verify/memory_conflicts；str_replace 为 44 号：
+  六命令补齐 + 编辑痕迹；verify/conflicts 为 43 号：确认入口与疑似冲突清单——只列不裁）
   + 文件层 4 个（journal_search/journal_read/topic_list/topic_read，42 号：复用记忆目录里
   查记忆.py 的检索逻辑——分词/打分/排序只此一份，不复制第二套）
 - resources：memories://<path> —— 客户端可像浏览文件树一样直接翻记忆库，不用先搜
@@ -92,6 +92,27 @@ _NEW_TOOLS = {
                 "path": {"type": "string", "description": "记忆路径"},
                 "old": {"type": "string", "description": "要替换的原文（必须唯一匹配）"},
                 "new": {"type": "string", "description": "替换后的文本"},
+            },
+            "required": ["path", "old", "new"],
+        },
+    },
+    "memory_str_replace": {
+        "name": "memory_str_replace",
+        "description": (
+            "精确字符串替换：只把某条记忆里的 old 换成 new，其余一字不动。"
+            "old 必须恰好出现 1 次——0 次或多次一律报错不改库（多义替换最容易改错）。"
+            "与 memory_update 的区别：后者整段重写；本工具只改指定片段，"
+            "并把「原来是什么、改成了什么」记进编辑痕迹，事后可查。"
+            "verified_at 不会因此刷新（改过 ≠ 核过）。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "记忆路径"},
+                "old": {"type": "string", "description": "要替换掉的原文片段（必须唯一匹配）"},
+                "new": {"type": "string", "description": "替换后的新片段"},
+                "source": {"type": "string",
+                           "description": "谁改的（可选），只进编辑痕迹，不改记忆原有 source"},
             },
             "required": ["path", "old", "new"],
         },
@@ -393,7 +414,8 @@ _FILE_TOOL_FUNCS = {
 
 MCP_TOOLS = (
     [_from_schema("memory_create"), _from_schema("memory_search"), _NEW_TOOLS["memory_list"],
-     _NEW_TOOLS["memory_view"], _NEW_TOOLS["memory_update"], _NEW_TOOLS["memory_delete"],
+     _NEW_TOOLS["memory_view"], _NEW_TOOLS["memory_update"],
+     _NEW_TOOLS["memory_str_replace"], _NEW_TOOLS["memory_delete"],
      _NEW_TOOLS["memory_rename"], _NEW_TOOLS["memory_insert"], _NEW_TOOLS["memory_stats"],
      _NEW_TOOLS["memory_export"], _NEW_TOOLS["memory_import"],
      _from_schema("memory_verify"), _from_schema("memory_conflicts"),

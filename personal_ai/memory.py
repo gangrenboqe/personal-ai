@@ -52,6 +52,22 @@ REQUIRED_COLS = {
     "written_at", "verified_at", "expires_hint", "superseded_by", "deleted_at",
 }
 
+# 44 号：编辑痕迹（append-only）。memories 表一个字段都不加——
+# 这里只新增一张旁表，记「哪条、原来是什么片段、改成了什么、谁改的、什么时候」。
+# 为什么冗余存 path：rename 之后仍能按「当时的路径」追溯，不随改名断链。
+# 为什么不设外键级联：软删（tombstone）是常态，痕迹必须比条目活得久。
+MEMORY_EDITS_DDL = """
+CREATE TABLE IF NOT EXISTS memory_edits (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    memory_id     INTEGER NOT NULL,   -- 指向 memories.id
+    path          TEXT NOT NULL,      -- 编辑发生时的路径（冗余，防改名断链）
+    old_fragment  TEXT NOT NULL,      -- 被替换掉的原文片段
+    new_fragment  TEXT NOT NULL,      -- 替换后的片段
+    edited_by     TEXT NOT NULL,      -- 谁改的（memory_str_replace / memory_update / 手动）
+    edited_at     TEXT NOT NULL       -- ISO8601
+)
+"""
+
 VALID_KINDS = ("fact", "preference", "conclusion", "skill")
 
 _SEARCH_COLS = (
@@ -86,6 +102,7 @@ def ensure_tables(db_path: str) -> dict:
     with _connect(str(path)) as conn:
         conn.execute(MEMORIES_DDL)
         conn.execute(MEMORIES_FTS_DDL)
+        conn.execute(MEMORY_EDITS_DDL)  # 44 号：编辑痕迹旁表（只新增，memories 不改）
         cols = {r[1] for r in conn.execute("PRAGMA table_info(memories)").fetchall()}
         missing = REQUIRED_COLS - cols
         if missing:
@@ -492,10 +509,20 @@ class MemoryStore:
             return prefix
         raise MemoryCommandError(f"路径不存在: {path}")
 
-    def str_replace(self, path: str, old: str, new: str) -> None:
-        """精确替换。old 不唯一或不存在都报错（不猜）。"""
+    def str_replace(
+        self, path: str, old: str, new: str, source: str | None = None
+    ) -> dict:
+        """精确替换：old 必须恰好出现 1 次，否则报错不落库（不猜、不静默）。
+
+        44 号（memory_str_replace）：每次成功替换都往 memory_edits 追加一条痕迹，
+        记「原来是什么片段 → 改成了什么」，可查；只动 content——
+        source / written_at / verified_at 一律不碰（改过 ≠ 核过）。
+        返回本次编辑记录（dict），供调用方回给模型/用户。
+        """
         if not old:
             raise MemoryCommandError("old 不能为空")
+        if old == new:
+            raise MemoryCommandError("old 与 new 相同，没有可替换的变化")
         with _connect(self.db_path) as conn:
             row = self._fetch_live(conn, path)
             content = row["content"]
@@ -503,13 +530,37 @@ class MemoryStore:
             if count == 0:
                 raise MemoryCommandError(f"old 在 {path} 中不存在: {old!r}")
             if count > 1:
-                raise MemoryCommandError(f"old 在 {path} 中出现 {count} 次，不唯一，拒绝替换")
+                raise MemoryCommandError(
+                    f"old 在 {path} 中出现 {count} 次，不唯一，拒绝替换（请给更长的上下文）"
+                )
             updated = content.replace(old, new, 1)
+            ts = _now_iso()
             conn.execute(
                 "UPDATE memories SET content = ? WHERE id = ?", (updated, row["id"])
             )
             self._fts_remove(conn, row["id"], content, path)
             self._fts_add(conn, row["id"], updated, path)
+            conn.execute(
+                "INSERT INTO memory_edits"
+                " (memory_id, path, old_fragment, new_fragment, edited_by, edited_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (row["id"], path, old, new, source or "memory_str_replace", ts),
+            )
+            edit_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        return {"id": row["id"], "path": path, "edit_id": edit_id,
+                "old": old, "new": new, "edited_by": source or "memory_str_replace",
+                "edited_at": ts}
+
+    def edit_history(self, path: str, limit: int = 20) -> list[dict]:
+        """44 号：查某条记忆的编辑痕迹（最近在前）。含已软删条目，痕迹比条目活得久。"""
+        with _connect(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT id, memory_id, path, old_fragment, new_fragment,"
+                " edited_by, edited_at FROM memory_edits WHERE path = ?"
+                " ORDER BY id DESC LIMIT ?",
+                (path, max(1, min(200, limit))),
+            ).fetchall()
+        return [dict(r) for r in rows]
 
     def insert(self, path: str, text: str, after: int | None = None) -> None:
         """插入一行。after=None/0 插在最前；after=k 插在第 k 行后（1-based）。"""
@@ -843,6 +894,28 @@ def memory_tools_schema() -> list[dict]:
             },
         }},
         {"type": "function", "function": {
+            "name": "memory_str_replace",
+            "description": (
+                "精确字符串替换：只把某条记忆里的 old 片段换成 new，其余内容一字不动。"
+                "old 必须在这条记忆里恰好出现 1 次——0 次或多次都直接报错、不改任何东西"
+                "（多义替换最容易改错，所以宁可报错也不猜）。"
+                "与 memory_update 的区别：memory_update 是整段重写；本工具只改指定的那几个字，"
+                "并把「原来是什么、改成了什么」记进编辑痕迹，事后可查。"
+                "改过不等于核过：verified_at 不会因此刷新。"
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "/memories/ 开头的存储路径"},
+                    "old": {"type": "string", "description": "要被替换掉的原文片段（必须唯一匹配）"},
+                    "new": {"type": "string", "description": "替换后的新片段"},
+                    "source": {"type": "string",
+                               "description": "谁改的（可选，如「用户确认后修正」），只进编辑痕迹"},
+                },
+                "required": ["path", "old", "new"],
+            },
+        }},
+        {"type": "function", "function": {
             "name": "memory_verify",
             "description": (
                 f"「这条我确认过了」：把某条记忆的 verified_at 刷新为现在，解除淡忘降权"
@@ -942,10 +1015,28 @@ class MemoryToolExecutor:
                     rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
                 return {"ok": True, "count": len(rows), "items": rows}
             if name == "memory_update":
-                """精确编辑：old→new（复用 str_replace，FTS 同步更新）。"""
+                """精确编辑：old→new（复用 str_replace，FTS 同步更新）。
+                44 号起底层同时写编辑痕迹，edited_by 记为 memory_update 以示区分。"""
                 path = str(arguments.get("path") or "")
-                self.store.str_replace(path, str(arguments.get("old") or ""), str(arguments.get("new") or ""))
-                return {"ok": True, "path": path, "message": "已更新"}
+                edit = self.store.str_replace(
+                    path, str(arguments.get("old") or ""), str(arguments.get("new") or ""),
+                    source="memory_update",
+                )
+                return {"ok": True, "path": path, "edited_at": edit["edited_at"],
+                        "message": "已更新（编辑痕迹已记录）"}
+            if name == "memory_str_replace":
+                """44 号：精确字符串替换，只改指定片段；痕迹进 memory_edits。"""
+                path = str(arguments.get("path") or "")
+                old = str(arguments.get("old") or "")
+                new = str(arguments.get("new") or "")
+                src = str(arguments.get("source") or "").strip() or None
+                edit = self.store.str_replace(path, old, new, source=src)
+                return {
+                    "ok": True, "path": path, "id": edit["id"],
+                    "old": edit["old"], "new": edit["new"],
+                    "edited_by": edit["edited_by"], "edited_at": edit["edited_at"],
+                    "message": "已精确替换（原文片段与替换片段已记入编辑痕迹，可追溯）",
+                }
             if name == "memory_delete":
                 """软删：写 deleted_at，不物理删除（29 号语义）。"""
                 path = str(arguments.get("path") or "")

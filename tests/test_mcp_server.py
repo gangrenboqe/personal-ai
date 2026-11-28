@@ -131,16 +131,16 @@ class TestMcpServer(unittest.TestCase):
             "name": "memory_create",
             "arguments": {"kind": kind, "title": title, "content": content}}})
 
-    def test_07_tools_list_has_eighteen(self):
-        """工具扩到 18 个：记忆库 14（含 43 号 memory_verify/memory_conflicts）+ 文件层 4。"""
+    def test_07_tools_list_has_nineteen(self):
+        """工具扩到 19 个：记忆库 15（含 44 号 memory_str_replace）+ 文件层 4。"""
         r = self._send(LIST_TOOLS)
         names = {t["name"] for t in r["result"]["tools"]}
-        self.assertEqual(len(names), 18)
+        self.assertEqual(len(names), 19)
         self.assertEqual(names, {
             "memory_create", "memory_search", "memory_list", "memory_view",
-            "memory_update", "memory_delete", "memory_rename", "memory_insert",
-            "memory_stats", "memory_export", "memory_import", "history_search",
-            "memory_verify", "memory_conflicts",
+            "memory_update", "memory_str_replace", "memory_delete", "memory_rename",
+            "memory_insert", "memory_stats", "memory_export", "memory_import",
+            "history_search", "memory_verify", "memory_conflicts",
             "journal_search", "journal_read", "topic_list", "topic_read"})
 
     def test_08_view_update_rename_insert_chain(self):
