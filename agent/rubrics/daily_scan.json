@@ -1,0 +1,7 @@
+{
+  "name": "daily_scan",
+  "criteria": [
+    {"id": "sections", "label": "三节齐全", "type": "contains_all", "values": ["今日完成", "阻塞", "明日计划"]},
+    {"id": "citations", "label": "至少 1 处引用", "type": "min_citations", "n": 1}
+  ]
+}

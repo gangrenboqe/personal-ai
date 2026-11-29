@@ -1,0 +1,7 @@
+{
+  "name": "doc_digest",
+  "criteria": [
+    {"id": "sections", "label": "摘要与出处章节齐全", "type": "contains_all", "values": ["摘要", "出处"]},
+    {"id": "citations", "label": "至少 2 处引用", "type": "min_citations", "n": 2}
+  ]
+}

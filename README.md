@@ -8,6 +8,14 @@
 
 永久时间骨架：**过去 · 现在 · 未来**。
 
+## PAI Agent P1（2026-11-29）
+
+- 目录：[`agent/`](agent/)
+- 定位：**个人 Agent（本地、可审计、三协议降级）**：多工具、审批、Rubrics 自检、热冷记忆、任务模板、trace/replay、规则人审、Tool/Model/Memory 三类插件可插。
+- 入口：[`agent/README.md`](agent/README.md)；`python -m pai_agent --demo`
+- 评测：`jd_compare` / `doc_digest` / `daily_scan` 三个模板；`native / json / text` 三协议真模型各跑一次；`jd_compare` 逐行 5 条判据。
+- 边界：P1 不含 MCP、多智能体、浏览器/shell、云沙箱、PDF。
+
 ---
 
 ## 三步跑起来（不需要任何 API key）

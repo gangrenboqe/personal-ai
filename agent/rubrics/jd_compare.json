@@ -1,0 +1,10 @@
+{
+  "name": "jd_compare",
+  "criteria": [
+    {"id": "company_role", "label": "公司名与岗位名与原文一致", "type": "row_in_source", "fields": ["company", "role"]},
+    {"id": "salary", "label": "薪资有数字或写「未核到」", "type": "row_digits_or_na", "field": "salary"},
+    {"id": "degree", "label": "学历有原文或写「未核到」", "type": "row_in_source_or_na", "field": "degree"},
+    {"id": "city_interview", "label": "城市与面试形式有原文或写「未核到」", "type": "row_in_source_or_na", "fields": ["city", "interview"]},
+    {"id": "citation", "label": "每行都有出处（[文件名#片段号]）", "type": "row_citation"}
+  ]
+}
