@@ -20,3 +20,11 @@ package-lock.json
 Thumbs.db
 *.tmp
 *.log
+
+# 🔴 交付物暂存区（2026-12-01 加）：里面含真实姓名等个人标识，属隐私，
+# 绝不进公开仓。要发布时先脱敏再单独处理。
+deliverables/
+
+# Agent 运行产物（plan/产物/审查记录，属本地数据）
+agent/workspace/
+agent/out/

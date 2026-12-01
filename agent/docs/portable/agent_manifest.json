@@ -1,0 +1,201 @@
+{
+  "manifest_version": 1,
+  "generated_at": "2026-12-01T18:13:27",
+  "source": {
+    "name": "pai-agent",
+    "root": "<仓库根>"
+  },
+  "rules": [
+    "P1 对每个「未核到」字段再调一次 search_docs，仍无结果才交付。"
+  ],
+  "tools": [
+    {
+      "id": "get_time",
+      "version": "1.0",
+      "capabilities": [
+        "current_time"
+      ],
+      "permissions": [],
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "id": "http_get",
+      "version": "1.0",
+      "capabilities": [
+        "http_get"
+      ],
+      "permissions": [
+        "network"
+      ],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    {
+      "id": "list_dir",
+      "version": "1.0",
+      "capabilities": [
+        "list_directory"
+      ],
+      "permissions": [
+        "read"
+      ],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "id": "read_file",
+      "version": "1.0",
+      "capabilities": [
+        "read_text"
+      ],
+      "permissions": [
+        "read"
+      ],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "id": "search_docs",
+      "version": "1.0",
+      "capabilities": [
+        "fts5_search"
+      ],
+      "permissions": [
+        "read"
+      ],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "top_k": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "id": "word_count",
+      "version": "1.0",
+      "capabilities": [
+        "text_stats"
+      ],
+      "permissions": [],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    {
+      "id": "write_file",
+      "version": "1.0",
+      "capabilities": [
+        "write_text"
+      ],
+      "permissions": [
+        "write"
+      ],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ]
+      }
+    }
+  ],
+  "models": [
+    {
+      "id": "model_mock",
+      "capabilities": [
+        "offline"
+      ]
+    },
+    {
+      "id": "model_omniroute_cli",
+      "capabilities": [
+        "chat",
+        "protocols"
+      ]
+    },
+    {
+      "id": "model_openai_compat",
+      "capabilities": [
+        "chat",
+        "tools",
+        "stream"
+      ]
+    },
+    {
+      "id": "model_scripted",
+      "capabilities": [
+        "protocol_simulation"
+      ]
+    }
+  ],
+  "memory": {
+    "cold_count": 18,
+    "note": "冷记忆正文不导出；源库可用 --cold-search 检索"
+  },
+  "transport": {
+    "mcp_stdio": "python -m pai_agent.mcp_server_pag",
+    "openai_compat": {
+      "base_url_env": "PAI_BASE_URL",
+      "model_env": "PAI_MODEL",
+      "api_key_env": "PAI_API_KEY"
+    }
+  },
+  "boundaries": [
+    "只读本次输入材料，不做检索服务",
+    "没有证据就弃答，不用常识补",
+    "写方与审方分离，审查方不读写方自述"
+  ]
+}

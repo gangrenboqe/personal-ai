@@ -20,6 +20,21 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = PROJECT_ROOT / "data" / "pai_agent.db"
 
 
+def _split_cmd(text: str) -> list[str]:
+    """Windows 安全的分词：保留反斜杠、去掉外层引号。
+
+    🔴 不能用默认的 shlex.split —— 它按 POSIX 规则把反斜杠当转义符，
+    会把 Windows 路径里的目录分隔符吃掉，导致 Popen 直接 FileNotFoundError。
+    这是 P2 复核 A-1 抓出的问题（表面像 shell 拆参数，实际是分词器吃路径）。
+    """
+    import shlex
+    parts = shlex.split(text, posix=False)
+    return [
+        p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in ('"', "'") else p
+        for p in parts
+    ]
+
+
 def _mem(db_path: str):
     mem = backends.SqliteMemory(db_path)
     mem.init()
@@ -190,10 +205,194 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--memory", choices=("sqlite", "echo"), default="sqlite")
     parser.add_argument("--yes", action="store_true", help="自动批准写文件/网络动作（仅 demo/演示）")
     parser.add_argument("--clean", action="store_true", help="清理 demo task 后重跑")
+    parser.add_argument("--mcp-list", metavar="SERVER_CMD", help="连外部 MCP server 列出工具")
+    parser.add_argument("--mcp-call", nargs=3, metavar=("SERVER_CMD", "TOOL", "ARGS_JSON"),
+                        help="连外部 MCP server 调一个工具，结果落 steps")
+    parser.add_argument("--mcp-serve", action="store_true", help="把 PAG 工具暴露成 MCP server（stdio）")
+    parser.add_argument("--review", type=int, metavar="TASK_ID",
+                        help="对某任务的产物做独立审查（只读产物+rubrics+原始输入）")
+    parser.add_argument("--review-product", metavar="PATH",
+                        help="审查指定产物文件（配合 --review 使用）")
+    parser.add_argument("--write-review", action="store_true",
+                        help="一条命令跑完整「写→审」：writer 产出 → reviewer 独立判 → 两份产物落盘")
+    parser.add_argument("--migrate-export", metavar="BUNDLE_JSON",
+                        help="导出规则+冷记忆+一个产物到 bundle")
+    parser.add_argument("--migrate-import", metavar="BUNDLE_JSON",
+                        help="把 bundle 导入目标库（配合 --db）")
+    parser.add_argument("--export-platform", metavar="OUT_DIR",
+                        help="导出跨平台格式：AGENTS.md / CLAUDE.md / mcp.json / agent_manifest.json")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="SQLite 路径")
     args = parser.parse_args(argv)
 
     db_path = str(args.db)
+
+    # MCP server 必须先于一切输出：stdout 只许 JSON
+    if args.mcp_serve:
+        from . import mcp_server_pag
+        return mcp_server_pag.main()
+
+    if args.write_review:
+        from . import review as review_mod
+        # 1) writer：跑一个 mission，产物落 write.md
+        result = loop.run_task(
+            "写→审演示：对比 3 份岗位 JD，产出一张可交付的岗位对比表",
+            PROJECT_ROOT, db_path, template="jd_compare",
+            auto_confirm=True, auto_approve=True,
+            model_name="scripted", protocol=None, is_demo=True,
+        )
+        task_id = result["task_id"]
+        writer_dir = PROJECT_ROOT / "workspace" / "outputs" / str(task_id)
+        writer_artifact = None
+        single = result.get("artifact")
+        if single and single.get("path"):
+            writer_artifact = PROJECT_ROOT / single["path"]
+        if writer_artifact is None or not writer_artifact.is_file():
+            print("writer 未产出可审产物")
+            return 1
+        write_md = writer_dir / "write.md"
+        write_md.write_text(writer_artifact.read_text(encoding="utf-8"), encoding="utf-8")
+        print(f"[writer] {write_md}")
+
+        # 2) reviewer：只读 write.md + rubrics + inputs
+        report = review_mod.review_product(write_md, PROJECT_ROOT)
+        review_json = writer_dir / "review.json"
+        review_json.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"[reviewer] {review_json}")
+        print(review_mod.render(report))
+        mem = _mem(db_path)
+        used = {step["seq"] for step in mem.get_task(task_id)["steps"]}
+        review_seq = max([9_000] + [s for s in used if s >= 9_000]) + 1
+        mem.add_step(task_id, review_seq, "review:independent",
+                     {"product": str(write_md), "template": report.get("template")},
+                     {"passed": report.get("passed")}, "ok" if report.get("passed") else "failed")
+        print(f"\n两份产物：{write_md.name} + {review_json.name}；审查 step={review_seq}")
+        return 0 if report.get("passed") else 1
+
+    if args.review is not None:
+        from . import review as review_mod
+        mem = _mem(db_path)
+        data = mem.get_task(args.review)
+        if not data:
+            print(f"找不到 task {args.review}")
+            return 1
+        product = None
+        if args.review_product:
+            product = Path(args.review_product)
+        else:
+            for art in data["artifacts"]:
+                if art["kind"] in ("report", "table", "doc_digest", "daily_scan"):
+                    product = PROJECT_ROOT / art["path"]
+                    break
+        if product is None:
+            print("该任务没有可审查的产物（artifacts 为空）；用 --review-product 指定路径")
+            return 1
+        report = review_mod.review_product(product, PROJECT_ROOT)
+        out_dir = PROJECT_ROOT / "workspace" / "outputs" / str(args.review)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_path = out_dir / "review.json"
+        out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        # seq 必须避开已有记录（steps 有 UNIQUE(task_id, seq) 约束）
+        used = {step["seq"] for step in data["steps"]}
+        review_seq = max([9_000] + [s for s in used if s >= 9_000]) + 1
+        step_id = mem.add_step(
+            args.review, review_seq, "review:independent",
+            {"product": str(product), "template": report.get("template")},
+            {"passed": report.get("passed"), "criteria": [
+                {"id": c["id"], "verdict": c["verdict"]} for c in report.get("criteria", [])
+            ]},
+            "ok" if report.get("passed") else "failed",
+        )
+        mem.add_intent(step_id,
+                       "审查方只读产物、rubrics 与原始输入；不读写方自述，避免串通。",
+                       "放弃：让写方自检后转述结论；那样等于自审。")
+        from .tools import files as file_tools
+        saved = file_tools.write_file(
+            PROJECT_ROOT, f"workspace/outputs/{args.review}/review.json",
+            out_path.read_text(encoding="utf-8"),
+        )
+        mem.add_artifact(args.review, saved["path"], saved["sha256"], "review")
+        print(review_mod.render(report))
+        print(f"\n审查记录已落库：task {args.review} 的 step {review_seq}；产物 {saved['path']}")
+        return 0 if report.get("passed") else 1
+
+    if args.export_platform:
+        from . import portability
+        report = portability.export_all(db_path, Path(args.export_platform), PROJECT_ROOT)
+        print(f"out_dir: {report['out_dir']}")
+        print(f"counts:  {report['counts']}")
+        print(f"files:   {report['files']}")
+        for item in report["checks"]:
+            mark = "PASS" if item["passed"] else "FAIL"
+            print(f"  [{mark}] {item['file']} {item.get('missing') or ''}")
+        print(f"elapsed_s: {report['elapsed_s']}")
+        return 0 if report["passed"] else 1
+
+    if args.migrate_export:
+        from . import migrate
+        bundle = migrate.export_bundle(db_path, Path(args.migrate_export), PROJECT_ROOT)
+        print(f"bundle: {args.migrate_export}")
+        print(f"counts: {bundle['counts']}")
+        print(f"not_migrated: {len(bundle['not_migrated'])} 项")
+        print(f"elapsed_s: {bundle['elapsed_s']}")
+        return 0
+
+    if args.migrate_import:
+        from . import migrate
+        result = migrate.import_bundle(Path(args.migrate_import), db_path, PROJECT_ROOT)
+        print(f"imported: {result['imported']}")
+        print(f"source:   {result['source_counts']}")
+        print(f"match:    {result['match']}")
+        print(f"errors:   {result['errors'] or '无'}")
+        print(f"elapsed_s: {result['elapsed_s']}")
+        print("not_migrated:")
+        for item in result["not_migrated"]:
+            print(f"  - {item}")
+        return 0 if all(result["match"].values()) else 1
+
+    if args.mcp_list:
+        import shlex
+        from .mcp_client import MCPClient
+        client = MCPClient(_split_cmd(args.mcp_list), cwd=str(PROJECT_ROOT))
+        try:
+            info = client.initialize()
+            tools = client.list_tools()
+            print(f"server: {info.get('serverInfo')}")
+            print(f"tools: {len(tools)}")
+            for tool in tools:
+                print(f"  {tool['name']}")
+        finally:
+            client.close()
+        return 0
+
+    if args.mcp_call:
+        import shlex
+        from .mcp_client import MCPClient
+        server_cmd, tool_name, args_json = args.mcp_call
+        # 支持 @file.json：复杂 JSON 不经过 shell 引号（PowerShell 会把内层双引号吃掉）
+        if args_json.startswith("@"):
+            payload = json.loads(Path(args_json[1:]).read_text(encoding="utf-8"))
+        else:
+            payload = json.loads(args_json)
+        mem = _mem(db_path)
+        task_id = mem.add_task(f"MCP 调用：{tool_name}", kind="mcp")
+        client = MCPClient(_split_cmd(server_cmd), cwd=str(PROJECT_ROOT))
+        try:
+            client.initialize()
+            client.list_tools()
+            result = client.call_tool(tool_name, payload)
+            step_id = mem.add_step(
+                task_id, 1, f"mcp:{tool_name}",
+                {"server": server_cmd, "tool": tool_name, "arguments": payload},
+                {"ok": True, "result": result}, "ok",
+            )
+            mem.add_intent(step_id,
+                           f"通过 MCP 调用外部工具 {tool_name}；只做转发，不改返回值。",
+                           "放弃：本地重写一个同名工具；会失去与外部 server 的一致性。")
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            print(f"\ntask_id={task_id}（--show {task_id} 看审计链）")
+        finally:
+            client.close()
+        return 0
     if args.demo:
         return cmd_demo(args, db_path)
     if args.task:

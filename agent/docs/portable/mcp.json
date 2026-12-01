@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "pag": {
+      "command": "python",
+      "args": [
+        "-m",
+        "pai_agent.mcp_server_pag"
+      ],
+      "cwd": "<你的仓库路径>/projects/pai-agent"
+    }
+  }
+}

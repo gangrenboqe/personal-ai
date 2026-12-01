@@ -1,0 +1,12 @@
+# PAG rules（从 pai-agent 导出，供 Cursor 读取）
+
+- P1 对每个「未核到」字段再调一次 search_docs，仍无结果才交付。
+
+# 工具（通过 MCP 接入，见 mcp.json）
+- `get_time`
+- `http_get`
+- `list_dir`
+- `read_file`
+- `search_docs`
+- `word_count`
+- `write_file`
