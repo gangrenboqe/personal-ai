@@ -35,8 +35,9 @@ python -m pai_agent --mcp-call "python ..\..\mcp_server.py" memory_stats '{}'
 **带内层引号的 JSON——用 @文件，别直接写**：
 
 ```powershell
-# 1) 先把参数写进文件（无 BOM）
-python -c "open('out/args.json','w',encoding='utf-8').write('{\"query\": \"HANDOFF\"}')"
+# 1) 先把参数写进文件（.NET 写法保证无 BOM；⛔ 别用 python -c，" 会被 shell 吃掉）
+$json = '{"query": "HANDOFF"}'
+[System.IO.File]::WriteAllText("$PWD\out\args.json", $json, (New-Object System.Text.UTF8Encoding($false)))
 # 2) 用 @ 前缀读文件
 python -m pai_agent --mcp-call "python ..\..\mcp_server.py" journal_search "@out/args.json"
 ```
