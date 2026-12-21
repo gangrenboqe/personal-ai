@@ -530,6 +530,6 @@ Cursor / Trae 的 MCP 配置文件（`.cursor/mcp.json` 或工作区 `.trae/mcp.
 
 ## 许可证
 
-自 2026-11-13 起的版本适用 [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)：可自由用于个人学习、研究、试验与非商业用途，**不得用于商业目的**。此前发布的版本适用 MIT。
+许可证见 [LICENSE](LICENSE)。
 
-Required Notice: Copyright 2026 谢一竹 (https://github.com/gangrenboqe)
+Copyright 2026 谢一竹 (https://github.com/gangrenboqe)
