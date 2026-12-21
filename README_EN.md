@@ -22,6 +22,6 @@ See **[README.md](README.md)** for architecture, API reference, measured evidenc
 
 ## License
 
-Versions released from 2026-11-13 onward are licensed under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0): free for personal study, research, experiment and other noncommercial purposes, **not for commercial use**. Earlier versions were released under the MIT License.
+See [LICENSE](LICENSE).
 
-Required Notice: Copyright 2026 谢一竹 (https://github.com/gangrenboqe)
+Copyright 2026 谢一竹 (https://github.com/gangrenboqe)
